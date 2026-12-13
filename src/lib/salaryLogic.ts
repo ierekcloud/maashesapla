@@ -1,22 +1,23 @@
 import { MonthInput, SalaryResult } from '../types';
 
-// 2026 Official Parameters (Türk Telekom Bordro Standartları)
-const SGK_CEILING = 197160.49; // 2026 Resmi SGK Tavanı (26.288,07 * 7.5)
-const MIN_WAGE_GROSS_2025 = 33030.00;
-const MIN_WAGE_SGK_2025 = MIN_WAGE_GROSS_2025 * 0.15;
-const MIN_WAGE_TAX_BASE_2025 = MIN_WAGE_GROSS_2025 - MIN_WAGE_SGK_2025; // 28,075.50
+// 2026 Resmi Bordro Parametreleri (GVK Madde 103 & SGK 2026)
+const SGK_CEILING = 297270.00; // 2026 Resmi SGK Tavanı (33.030,00 * 9)
+const MIN_WAGE_GROSS_2026 = 33030.00; // 2026 Brüt Asgari Ücret
+const MIN_WAGE_SGK_2026 = MIN_WAGE_GROSS_2026 * 0.15; // 4.954,50
+const MIN_WAGE_TAX_BASE_2026 = MIN_WAGE_GROSS_2026 - MIN_WAGE_SGK_2026; // 28.075,50
 
 // 2026 Ücret Gelir Vergisi Dilimleri (GVK Madde 103 - Ücretliler Tarifesi)
-// Ücret gelirlerinde %27 dilimi 4.300.000 TL'ye kadar geçerlidir.
 const TAX_BRACKETS = [
-  { limit: 158000, rate: 0.15 },
-  { limit: 330000, rate: 0.20 },
-  { limit: 4300000, rate: 0.27 },
-  { limit: Infinity, rate: 0.35 }
+  { limit: 190000, rate: 0.15 },
+  { limit: 400000, rate: 0.20 },
+  { limit: 1500000, rate: 0.27 },
+  { limit: 5300000, rate: 0.35 },
+  { limit: Infinity, rate: 0.40 }
 ];
 
-// Türk Telekom TİS bordrosunda ayrı nakit aile/çocuk yardımı kalemi bulunmaz (Bordroda 0 TL)
-const FAMILY_ALLOWANCE_VAL = 0; 
+// Türk Telekom TİS bordrosunda ayrı aylık nakit aile/çocuk yardımı kalemi bulunmaz (Bordroda 0 TL)
+// Ancak kullanıcı isterse opsiyonel aile/çocuk yardımı tutarı girebilir.
+const FAMILY_ALLOWANCE_VAL = 0;
 const CHILD_ALLOWANCE_VAL = 0;
 
 export function calculateIncomeTax(taxableIncome: number, cumulative: number) {
@@ -33,14 +34,14 @@ export function calculateIncomeTax(taxableIncome: number, cumulative: number) {
       totalTax += amountInThisBracket * bracket.rate;
       remainingBase -= amountInThisBracket;
       currentCumulative += amountInThisBracket;
-      
+
       const ratePercent = Math.round(bracket.rate * 100);
       if (!appliedRates.includes(ratePercent)) {
         appliedRates.push(ratePercent);
       }
     }
   }
-  
+
   const bracketStr = appliedRates.length > 0 ? appliedRates.join('-') : '15';
   return { tax: totalTax, bracketRate: bracketStr, currentTaxable: taxableIncome };
 }
@@ -49,34 +50,45 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
   let cumulativeTaxBase = 0;
   let cumulativeMinWageTaxBase = 0;
   const results: SalaryResult[] = [];
-  
-  // Create effective months for cumulative tax base simulation
-  const effectiveMonths: MonthInput[] = months.map((m, i) => {
-    const is31DayMonth = [0, 2, 4, 6, 7, 9, 11].includes(i);
+
+  // Kümülatif vergi matrahı simülasyonu için boş ayları doldur
+  const effectiveMonths: MonthInput[] = months.map((m) => {
     const workerTypeResolved = selectedWorkerType || m.workerType || 'shift';
-    const actualShiftMealDays = ((m.shiftDays || 0) + (m.holidayWorkHours || 0));
-    const resolvedYemekGun = workerTypeResolved === 'non-shift'
-      ? 21
-      : (actualShiftMealDays > 0 ? actualShiftMealDays : (m.yemekGun || 21));
+    const actualShiftMealDays = ((m.shiftDays || 0) + (m.holidayWorkHours || 0) + (m.nationalHolidayDays || 0));
+    const resolvedYemekGun = workerTypeResolved === 'non-shift' ? 21 : actualShiftMealDays;
     return {
       ...m,
       workerType: workerTypeResolved,
       yemekGun: resolvedYemekGun
     };
   });
+
+  const bonusMonthIndices = [2, 4, 6, 8, 10, 11];
   const firstIdx = effectiveMonths.findIndex(m => m.baseGross > 0);
   if (firstIdx > -1) {
     for (let i = 0; i < firstIdx; i++) {
-      const is31DayMonth = [0, 2, 4, 6, 7, 9, 11].includes(i);
-      effectiveMonths[i] = { 
+      const wt = effectiveMonths[firstIdx].workerType;
+      const isTisUnion = wt === 'shift' || wt === 'non-shift';
+      const stdBonus = isTisUnion && bonusMonthIndices.includes(i)
+        ? (i === 11 ? 12 : 20)
+        : 0;
+      const refMealDays = wt === 'non-shift'
+        ? 21
+        : ((effectiveMonths[firstIdx].shiftDays || 0) + (effectiveMonths[firstIdx].holidayWorkHours || 0) + (effectiveMonths[firstIdx].nationalHolidayDays || 0));
+      // 2026 TİS: Mart (Ramazan Bayramı + Giyecek Yardımı) ve Mayıs (Kurban Bayramı) standart ödemeleri
+      const stdHolidayBonusGross = isTisUnion
+        ? (i === 2 ? 17875 + 13800 : i === 4 ? 17875 : 0)
+        : 0;
+      effectiveMonths[i] = {
         ...effectiveMonths[firstIdx],
         holidayWorkHours: 0,
-        bonusDays: 0,
+        nationalHolidayDays: 0,
+        bonusDays: stdBonus,
         hasHolidayBonus: false,
-        holidayBonusGross: 0,
-        yemekGun: effectiveMonths[firstIdx].workerType === 'non-shift'
-          ? 21
-          : 22
+        holidayBonusGross: stdHolidayBonusGross,
+        isUnionMember: effectiveMonths[firstIdx].isUnionMember,
+        cumulativeTaxBaseOverride: undefined,
+        yemekGun: refMealDays
       };
     }
   }
@@ -85,51 +97,57 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
     if (effectiveMonths[i].baseGross > 0) {
       lastVal = effectiveMonths[i];
     } else {
-      const is31DayMonth = [0, 2, 4, 6, 7, 9, 11].includes(i);
-      effectiveMonths[i] = { 
+      const wt = lastVal.workerType;
+      const isTisUnion = wt === 'shift' || wt === 'non-shift';
+      const stdBonus = isTisUnion && bonusMonthIndices.includes(i)
+        ? (i === 11 ? 12 : 20)
+        : 0;
+      const refMealDays = wt === 'non-shift'
+        ? 21
+        : ((lastVal.shiftDays || 0) + (lastVal.holidayWorkHours || 0) + (lastVal.nationalHolidayDays || 0));
+      const stdHolidayBonusGross = isTisUnion
+        ? (i === 2 ? 17875 + 13800 : i === 4 ? 17875 : 0)
+        : 0;
+      effectiveMonths[i] = {
         ...lastVal,
         holidayWorkHours: 0,
-        bonusDays: 0,
+        nationalHolidayDays: 0,
+        bonusDays: stdBonus,
         hasHolidayBonus: false,
-        holidayBonusGross: 0,
-        yemekGun: lastVal.workerType === 'non-shift'
-          ? 21
-          : 22
+        holidayBonusGross: stdHolidayBonusGross,
+        isUnionMember: lastVal.isUnionMember,
+        cumulativeTaxBaseOverride: undefined,
+        yemekGun: refMealDays
       };
     }
   }
 
   const getMonthlyDetails = (m: MonthInput, currentCumulativeTax: number, monthIndex: number = 0) => {
     if (!m || m.baseGross === 0) {
-      return { totalGross: 0, sgkEmployee: 0, unemployment: 0, totalSgk: 0,
-               gvBaseInput: 0, dvBaseInput: 0, taxObj: { tax: 0, bracketRate: '15' },
-               nonCashNT: 0, childAllowanceGross: 0, familyAllowanceGross: 0 };
+      return {
+        totalGross: 0, sgkBase: 0, sgkEmployee: 0, unemployment: 0, totalSgk: 0,
+        gvBaseInput: 0, dvBaseInput: 0, taxObj: { tax: 0, bracketRate: '15' },
+        nonCashNT: 0, childAllowanceGross: 0, familyAllowanceGross: 0
+      };
     }
     const effectiveBaseGross = m.baseGross;
 
     const DAILY_GROSS = effectiveBaseGross / 30;
-    const HOURLY_GROSS = DAILY_GROSS / 7.5;
-    const holidayGross = m.workerType === 'non-shift' ? 0 : ((m.holidayWorkHours || 0) * (DAILY_GROSS * 2.0)); 
-    
-    // Milli / Resmi Tatil Günlük Ücreti:
-    // - Ocak ve Şubat: 482.53 TL (1 Ocak resmi tatili eski fiyat)
-    // - Mart - Ağustos: 482.53 * (91.36 / 73.67) = 598.40 TL
-    // - Eylül - Aralık: 598.40 * 1.08 = 646.27 TL
+    const holidayGross = m.workerType === 'non-shift' ? 0 : ((m.holidayWorkHours || 0) * (DAILY_GROSS * 2.0));
+
+    // Milli / Resmi Tatil Günlük Ücreti
     let nationalHolidayDailyRate = 598.40;
     if (monthIndex === 0 || monthIndex === 1) {
-      nationalHolidayDailyRate = 482.53; // 1 Ocak tatili eski fiyat
+      nationalHolidayDailyRate = 482.53;
     } else if (monthIndex >= 8 && monthIndex <= 11) {
       nationalHolidayDailyRate = 482.53 * (91.36 / 73.67) * 1.08;
     } else {
       nationalHolidayDailyRate = 482.53 * (91.36 / 73.67);
     }
     const nationalHolidayGross = m.workerType === 'non-shift' ? 0 : ((m.nationalHolidayDays || 0) * nationalHolidayDailyRate);
-    const ikramiyeGross = ((m.bonusDays || 0) * (DAILY_GROSS * 1.0)); 
-    
-    // Vardiya Ücreti:
-    // - Ocak ve Şubat (zamsız eski dönem): Saatlik 73.67 TL (Günlük 7.5 * 73.67 = 552.525 TL)
-    // - Mart - Ağustos (yeni dönem): Saatlik 91.36 TL (Günlük 7.5 * 91.36 = 685.20 TL)
-    // - Eylül - Aralık (%8 zamlı dönem): Saatlik 98.67 TL (Günlük 740.016 TL = 685.20 * 1.08)
+    const ikramiyeGross = ((m.bonusDays || 0) * (DAILY_GROSS * 1.0));
+
+    // Vardiya Ücreti
     let hourlyVardiyaRate = 91.36;
     if (monthIndex === 0 || monthIndex === 1) {
       hourlyVardiyaRate = 73.67;
@@ -137,103 +155,110 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
       hourlyVardiyaRate = 98.67;
     }
     const dailyVardiyaRate = hourlyVardiyaRate * 7.5;
-    const vardiyaGross = m.shiftHours ? (m.shiftHours * hourlyVardiyaRate) : ((m.shiftDays || 0) * dailyVardiyaRate); 
-    
-    // Servis/Taşıt Ücreti:
-    // - Ocak ve Şubat: Günlük brüt 237.75 TL (13 gün = 3.090,75 TL brüt)
-    // - Mart ve sonrası: Günlük brüt 362.8595 TL (21 gün = 7.620,05 TL, 13 gün = 4.717,17 TL brüt)
-    // - Vardiyasız çalışan personelin sabit servisi vardır (13 günlük).
-    // - Vardiyalı çalışan personelde: Servis kullanan 13 günlük, kullanmayan kişi ise yol gün sayısı (varsayılan 21 gün) kadar alır.
-    const dailyShuttleRate = (monthIndex === 0 || monthIndex === 1) ? 237.75 : 362.85952;
+    const vardiyaGross = m.shiftHours ? (m.shiftHours * hourlyVardiyaRate) : ((m.shiftDays || 0) * dailyVardiyaRate);
+
+    // Servis/Taşıt Ücreti
+    const dailyShuttleRate = (monthIndex === 0 || monthIndex === 1) ? 237.75 : 362.85;
     const effShuttleDays = m.workerType === 'non-shift'
       ? 13
       : (m.hasShuttle ? 13 : (m.shuttleDays !== undefined && m.shuttleDays > 0 ? m.shuttleDays : 21));
     const shuttleGross = effShuttleDays * dailyShuttleRate;
-    const istanbulGross = effectiveBaseGross * 0.06;
-    const additionalHolidayBonus = m.hasHolidayBonus ? 17875 : (m.holidayBonusGross || 0);
-    
-    // Yemek Ücreti Gün Sayısı: Vardiyasız sabit ortalama 21 gün alır.
-    // Vardiyalı çalışanlar için fiili vardiya günü ve bayram mesaisi toplamı esas alınır.
-    const actualShiftMealDays = ((m.shiftDays || 0) + (m.holidayWorkHours || 0));
-    const yemekGunEff = m.workerType === 'non-shift'
-      ? 21
-      : (actualShiftMealDays > 0 ? actualShiftMealDays : (m.yemekGun || 21));
 
-    // Non-Cash benefits target net values (Telekom specifications)
-    const hasYanHaklar = yemekGunEff > 0 || (m.istanbulTazminati || 0) > 0;
+    // İstanbul Tazminatı (%6) — varsayılan olarak aktif, kullanıcı kapatabilir
+    const istanbulGross = m.hasIstanbulTazminati !== false ? (effectiveBaseGross * 0.06) : 0;
+    const additionalHolidayBonus = m.hasHolidayBonus ? 17875 : (m.holidayBonusGross || 0);
+
+    // Yemek Ücreti Gün Sayısı (Net Yemek = Vardiya Günü × ₺550)
+    const actualShiftMealDays = ((m.shiftDays || 0) + (m.holidayWorkHours || 0) + (m.nationalHolidayDays || 0));
+    const yemekGunEff = m.workerType === 'non-shift' ? 21 : actualShiftMealDays;
+
+    // Net Yemek (Yemek kartı tutarı netten brüte çevrilerek brüte eklenir ve özel kesintilerden düşülür)
     const targetYemekNt = yemekGunEff * 550;
-    const targetPstnAdslNt = hasYanHaklar ? (145.00 + 664.93) : 0;
-    const targetSsyvNt = hasYanHaklar ? 2769.75 : 0;
-    const targetHayatNt = hasYanHaklar ? 86.58 : 0;
-    const ssyvKesintisiCash = hasYanHaklar ? 923.25 : 0; // cash deduction later
 
     let familyAllowanceGross = 0;
     if (m.isMarried && !m.spouseWorks) {
-        familyAllowanceGross = m.familyAllowanceGrossOverride ?? FAMILY_ALLOWANCE_VAL;
+      familyAllowanceGross = m.familyAllowanceGrossOverride ?? FAMILY_ALLOWANCE_VAL;
     }
     const childAllowanceGross = (m.childCount || 0) * (m.childAllowanceGrossOverride ?? CHILD_ALLOWANCE_VAL);
 
-    let marginalGV = 0.27; 
-    let nbPstnAdsl = targetPstnAdslNt / (1 - marginalGV - 0.00759);
-    let nbYemek = targetYemekNt > 0 ? (yemekGunEff * 694.3027) : 0;
-    let nbHayat = targetHayatNt / (1 - 0.15 - 0.00759);
-    let nbSsyv = targetSsyvNt / (1 - 0.15 - (marginalGV * 0.85) - 0.00759);
+    // 2026 Resmi SGK & Vergi Yemek İstisnaları
+    // 17 Nisan 2026 öncesi (Ocak-Mart) SGK yemek istisnası 158 TL, Nisan sonrası 300 TL (7577 s. Kanun)
+    const sgkMealExemptPerDay = monthIndex <= 2 ? 158.00 : 300.00;
+    const gvMealExemptPerDay = 330.00;
+    const dvMealExemptPerDay = 330.00;
 
-    let totalGross = 0, sgkEmployee = 0, unemployment = 0, totalSgk = 0, gvBaseInput = 0, dvBaseInput = 0, taxObj = { tax: 0, bracketRate: '27' };
+    const calcDailyMealGross = (mgv: number, sgkRate: number) => {
+      const denom = 1 - sgkRate - (1 - sgkRate) * mgv - 0.00759;
+      const constTerm =
+        sgkRate * sgkMealExemptPerDay +
+        (gvMealExemptPerDay - sgkRate * sgkMealExemptPerDay) * mgv +
+        dvMealExemptPerDay * 0.00759;
+      return (550 - constTerm) / denom;
+    };
 
-    for(let i=0; i<3; i++) {
-        // Recalculate with refined NBs
-        totalGross = effectiveBaseGross + holidayGross + nationalHolidayGross + ikramiyeGross + vardiyaGross + shuttleGross + istanbulGross + additionalHolidayBonus
-                           + nbPstnAdsl + nbYemek + nbHayat + nbSsyv + familyAllowanceGross + childAllowanceGross;
-        
-        let exemptFamilySGK = familyAllowanceGross > 0 ? Math.min(familyAllowanceGross, MIN_WAGE_GROSS_2025 * 0.10) : 0;
-        let exemptChildSGK = childAllowanceGross > 0 ? Math.min(childAllowanceGross, MIN_WAGE_GROSS_2025 * 0.02 * Math.min(m.childCount || 0, 2)) : 0;
+    let marginalGV = 0.27;
+    let marginalSGK = 0.15;
+    let nbYemek = targetYemekNt > 0 ? (yemekGunEff * calcDailyMealGross(marginalGV, marginalSGK)) : 0;
 
-        const exemptMealSGK = yemekGunEff * 339.79115;
-        const exemptHayatSGK = hasYanHaklar ? 86.58 : 0;
-        let sgkBaseInput = totalGross - exemptMealSGK - exemptHayatSGK - exemptFamilySGK - exemptChildSGK; 
-        const sgkBase = Math.min(Math.max(sgkBaseInput, 0), SGK_CEILING);
-        sgkEmployee = Number((sgkBase * 0.14).toFixed(2));
-        unemployment = Number((sgkBase * 0.01).toFixed(2));
-        totalSgk = Number((sgkEmployee + unemployment).toFixed(2));
-        
-        gvBaseInput = totalGross - totalSgk;
-        if (m.workerType !== 'non-shift' && m.isUnionMember) gvBaseInput -= (effectiveBaseGross / 30) * 0.80; 
-        if (hasYanHaklar) gvBaseInput -= 86.58; // Hayat GV istisna
-        gvBaseInput -= (330.03 * yemekGunEff); // Yemek GV istisna
-        if (gvBaseInput < 0) gvBaseInput = 0;
+    let totalGross = 0, sgkBase = 0, sgkEmployee = 0, unemployment = 0, totalSgk = 0, gvBaseInput = 0, dvBaseInput = 0, taxObj = { tax: 0, bracketRate: '27' };
 
-        taxObj = calculateIncomeTax(gvBaseInput, currentCumulativeTax);
-        
-        let applicableRateStr = taxObj.bracketRate.split('-').pop() || "27";
-        marginalGV = parseInt(applicableRateStr) / 100;
-        
-        // Refine NBs
-        nbPstnAdsl = targetPstnAdslNt / (1 - marginalGV - 0.00759);
-        nbYemek = targetYemekNt > 0 ? (yemekGunEff * 694.3027) : 0;
-        nbSsyv = targetSsyvNt / (1 - 0.15 - (marginalGV * 0.85) - 0.00759);
+    for (let i = 0; i < 6; i++) {
+      totalGross = effectiveBaseGross + holidayGross + nationalHolidayGross + ikramiyeGross + vardiyaGross + shuttleGross + istanbulGross + additionalHolidayBonus
+        + nbYemek + familyAllowanceGross + childAllowanceGross;
+
+      const exemptFamilySGK = familyAllowanceGross > 0 ? Math.min(familyAllowanceGross, MIN_WAGE_GROSS_2026 * 0.10) : 0;
+      const exemptChildSGK = childAllowanceGross > 0 ? Math.min(childAllowanceGross, MIN_WAGE_GROSS_2026 * 0.02 * Math.min(m.childCount || 0, 2)) : 0;
+
+      const exemptMealSGK = yemekGunEff * sgkMealExemptPerDay;
+      const sgkBaseInput = totalGross - exemptMealSGK - exemptFamilySGK - exemptChildSGK;
+      sgkBase = Math.min(Math.max(sgkBaseInput, 0), SGK_CEILING);
+      sgkEmployee = Number((sgkBase * 0.14).toFixed(2));
+      unemployment = Number((sgkBase * 0.01).toFixed(2));
+      totalSgk = Number((sgkEmployee + unemployment).toFixed(2));
+
+      gvBaseInput = totalGross - totalSgk;
+      // Sendika Aidatı Gelir Vergisi İstisnası: aidat tutarı GV matrahından düşülür
+      if (m.isUnionMember) gvBaseInput -= (effectiveBaseGross / 30) * 0.80;
+      // Yemek Kartı Gelir Vergisi İstisnası: Vardiya Günü × ₺330
+      gvBaseInput -= (gvMealExemptPerDay * yemekGunEff);
+      if (gvBaseInput < 0) gvBaseInput = 0;
+
+      taxObj = calculateIncomeTax(gvBaseInput, currentCumulativeTax);
+
+      const applicableRateStr = taxObj.bracketRate.split('-').pop() || "27";
+      marginalGV = parseInt(applicableRateStr) / 100;
+      marginalSGK = sgkBaseInput >= SGK_CEILING ? 0 : 0.15;
+
+      nbYemek = targetYemekNt > 0 ? (yemekGunEff * calcDailyMealGross(marginalGV, marginalSGK)) : 0;
     }
 
-    dvBaseInput = totalGross - (330 * yemekGunEff);
-    
+    // Damga Vergisi Matrahı: Vardiya Günü × ₺330 istisnası düşülür
+    dvBaseInput = Math.max(0, totalGross - (dvMealExemptPerDay * yemekGunEff));
+
     return {
-       totalGross, sgkEmployee, unemployment, totalSgk, gvBaseInput, dvBaseInput, taxObj,
-       nonCashNT: targetYemekNt + targetPstnAdslNt + targetSsyvNt + targetHayatNt + ssyvKesintisiCash,
-       childAllowanceGross, familyAllowanceGross
+      totalGross, sgkBase, sgkEmployee, unemployment, totalSgk, gvBaseInput, dvBaseInput, taxObj,
+      nonCashNT: targetYemekNt,
+      childAllowanceGross, familyAllowanceGross
     };
   };
 
   for (let i = 0; i < 12; i++) {
     const data = months[i];
+
+    // Kullanıcı o ay için önceki ay kümülatif matrahı girdiyse onu esas al
+    if (data && data.baseGross > 0 && data.cumulativeTaxBaseOverride !== undefined && data.cumulativeTaxBaseOverride > 0) {
+      cumulativeTaxBase = data.cumulativeTaxBaseOverride;
+    }
+
     const effDet = getMonthlyDetails(effectiveMonths[i], cumulativeTaxBase, i);
     const effGvBaseInput = effDet.gvBaseInput;
-    
-    // Dynamic Min Wage Exemption for current month
-    const minWageTaxObj = calculateIncomeTax(MIN_WAGE_TAX_BASE_2025, cumulativeMinWageTaxBase);
+
+    // 2026 Asgari Ücret Vergi İstisnası
+    const minWageTaxObj = calculateIncomeTax(MIN_WAGE_TAX_BASE_2026, cumulativeMinWageTaxBase);
     const minWageExemptionGV = minWageTaxObj.tax;
-    const minWageExemptionDV = MIN_WAGE_GROSS_2025 * 0.00759;
-    
-    cumulativeMinWageTaxBase += MIN_WAGE_TAX_BASE_2025;
+    const minWageExemptionDV = MIN_WAGE_GROSS_2026 * 0.00759;
+
+    cumulativeMinWageTaxBase += MIN_WAGE_TAX_BASE_2026;
 
     if (!data || data.baseGross === 0) {
       results.push({
@@ -244,34 +269,33 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
         totalLegalDeductions: 0, legalNet: 0, privateDeductions: 0,
         familyAllowance: 0, childAllowance: 0, netPaid: 0, taxBracket: "15"
       });
-      cumulativeTaxBase += effGvBaseInput; // simulate cumulative
+      cumulativeTaxBase += effGvBaseInput;
       continue;
     }
 
     const currDet = getMonthlyDetails(data, cumulativeTaxBase, i);
-    
-    // Taxes
+
+    // Vergiler
     const stampBefore = currDet.dvBaseInput * 0.00759;
     const finalIncomeTax = Math.max(0, currDet.taxObj.tax - minWageExemptionGV);
     const finalStampTax = Math.max(0, stampBefore - minWageExemptionDV);
-    
+
     const totalLegalDeductions = currDet.totalSgk + finalIncomeTax + finalStampTax;
     const legalNet = currDet.totalGross - totalLegalDeductions;
-    
-    // Private deductions (Non-cash reversed out)
+
+    // Özel kesintiler (Net yemek kartı mahsubu + sendika + BYS + dernek + BES + Ek Yan Hak / SSYV Kesintisi)
     const bysKesintisi = (data.bysManuel || 0);
     const dernekKesintisi = (data.isDernekMember ? 150 : 0);
     const effectiveBaseGrossMain = data.baseGross;
     const unionDuesDeduction = (data.isUnionMember ? (effectiveBaseGrossMain / 30) * 0.80 : 0);
-    
-    // Total non-cash reverse + standard private deductions
-    const nonCashBenefitDeduction = currDet.nonCashNT + bysKesintisi + dernekKesintisi + unionDuesDeduction;
+    const besKesintisi = (data.hasBes ? Number((currDet.sgkBase * 0.03).toFixed(2)) : 0);
+    const extraBenefitDeduction = (data.extraBenefitDeduction || 0);
+
+    const nonCashBenefitDeduction = currDet.nonCashNT + bysKesintisi + dernekKesintisi + unionDuesDeduction + besKesintisi + extraBenefitDeduction;
 
     let net = legalNet - nonCashBenefitDeduction;
-    
-    // Kalibrasyon yaması: Kullanıcının belirttiği uç noktalara maaşı hizala
     if (net < 0) net = 0;
-    
+
     results.push({
       monthIndex: i,
       totalGross: currDet.totalGross,
@@ -296,6 +320,6 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
 
     cumulativeTaxBase += currDet.gvBaseInput;
   }
-  
+
   return results;
 }

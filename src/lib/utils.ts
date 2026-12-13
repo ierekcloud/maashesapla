@@ -7,8 +7,11 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function formatCurrency(value: number) {
-  return new Intl.NumberFormat('tr-TR', {
-    style: 'currency',
-    currency: 'TRY',
-  }).format(value);
+  const safeVal = Number.isFinite(value) ? value : 0;
+  const isNeg = safeVal < 0;
+  const formatted = new Intl.NumberFormat('tr-TR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(Math.abs(safeVal));
+  return `${isNeg ? '-' : ''}₺${formatted}`;
 }

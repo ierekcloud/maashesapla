@@ -423,7 +423,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose }) => {
                   <div className="flex flex-wrap items-center gap-2 text-[11px] text-amber-300/80">
                     <span className="bg-slate-900/90 px-2 py-0.5 rounded border border-amber-500/30 font-mono text-amber-300 font-bold">Alt + A</span>
                     <span>veya imzadaki</span>
-                    <span className="bg-slate-900/90 px-2 py-0.5 rounded border border-amber-500/30 font-mono text-amber-300 font-bold">v2.7 Erek</span>
+                    <span className="bg-slate-900/90 px-2 py-0.5 rounded border border-amber-500/30 font-mono text-amber-300 font-bold">v2.8 Erek</span>
                     <span>yazısına 3 kez tıklayın</span>
                     <span>veya URL'ye</span>
                     <span className="bg-slate-900/90 px-2 py-0.5 rounded border border-amber-500/30 font-mono text-amber-300 font-bold">#admin</span>
@@ -720,7 +720,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose }) => {
                     <p><span className="text-slate-500 font-bold">Yetkili Kişi:</span> İbrahim EREK</p>
                     <p><span className="text-slate-500 font-bold">E-Posta:</span> ibrahim.erek@turktelekom.com.tr / ibrahimEREK@gmail.com</p>
                     <p><span className="text-slate-500 font-bold">Yetki Seviyesi:</span> Süper Yönetici (Site Sahibi)</p>
-                    <p><span className="text-slate-500 font-bold">Uygulama Sürümü:</span> v2.7.0</p>
+                    <p><span className="text-slate-500 font-bold">Uygulama Sürümü:</span> v2.8.0</p>
                   </div>
                 </div>
 
@@ -782,7 +782,7 @@ export const AdminModal: React.FC<AdminModalProps> = ({ isOpen, onClose }) => {
             Son Güncelleme: {new Date(data.lastUpdated || Date.now()).toLocaleTimeString("tr-TR")}
           </span>
           <span className="font-bold text-slate-400">
-            2026 Bordro Hesaplayıcı v2.7 • Erek
+            2026 Bordro Hesaplayıcı v2.8 • Erek
           </span>
         </div>
       </div>

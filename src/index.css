@@ -11,8 +11,42 @@
 
 @layer base {
   body {
-    @apply font-sans bg-slate-950 text-slate-900 dark:text-slate-100 antialiased;
+    @apply font-sans bg-[#edf1f7] dark:bg-[#0d1322] text-slate-900 dark:text-slate-100 antialiased;
   }
+
+  input[type=number] {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.font-mono,
+.font-display,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom Thin Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.7);
 }
 
 /* Custom Backgrounds */
@@ -25,7 +59,7 @@
 }
 
 .glass-panel {
-  @apply backdrop-blur-sm bg-white/55 dark:bg-slate-950/55 border border-white/50 dark:border-white/10 shadow-[0_12px_45px_rgba(0,0,0,0.18)] dark:shadow-[0_20px_80px_rgba(0,0,0,0.5)];
+  @apply backdrop-blur-md bg-white/85 dark:bg-slate-950/80 border border-[#E2E8F0] dark:border-white/10 shadow-xs;
 }
 
 /* Hide number input arrows */
@@ -44,7 +78,7 @@ input[type=number] {
 }
 
 .stat-card {
-  @apply bg-white border border-slate-100 p-6 rounded-[2rem] transition-all duration-300 hover:shadow-xl hover:shadow-slate-200/50 hover:-translate-y-1;
+  @apply bg-white border border-[#E2E8F0] p-6 rounded-[2rem] transition-all duration-300 hover:shadow-md hover:border-blue-300;
 }
 
 .gradient-text {

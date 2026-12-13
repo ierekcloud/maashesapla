@@ -16,6 +16,10 @@ export interface MonthInput {
   isDernekMember: boolean;
   isUnionMember: boolean;
   istanbulTazminati: number;
+  hasIstanbulTazminati?: boolean;
+  hasBes?: boolean;
+  extraBenefitDeduction?: number;
+  cumulativeTaxBaseOverride?: number;
   yemekGun: number;
   familyAllowanceGrossOverride?: number;
   childAllowanceGrossOverride?: number;
