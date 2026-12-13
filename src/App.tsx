@@ -523,7 +523,11 @@ export default function App() {
       : (monthsData[activeMonth]?.shiftDays || 0) +
         (monthsData[activeMonth]?.holidayWorkHours || 0) +
         (monthsData[activeMonth]?.nationalHolidayDays || 0);
-  const activeYemekAmount = activeYemekDays * 550;
+  const activeYemekAmount =
+    monthsData[activeMonth]?.baseGross > 0 ? activeYemekDays * 550 : 0;
+  const activeOtherDeductions = Number(
+    Math.max(0, activeResult.privateDeductions - activeYemekAmount).toFixed(2),
+  );
 
   const chartData = useMemo(() => {
     return results.map((r, i) => {
@@ -721,9 +725,6 @@ export default function App() {
           : activeData.baseGross;
 
         const isTis = workerType === "shift" || workerType === "non-shift";
-        const defaultTisHolidayBonus = isTis
-          ? (i === 2 ? 17875 + 13800 : i === 4 ? 17875 : 0)
-          : 0;
 
         return {
           ...m,
@@ -736,8 +737,8 @@ export default function App() {
           spouseWorks: activeData.spouseWorks,
           childCount: activeData.childCount,
           bysManuel: activeData.bysManuel,
-          holidayBonusGross: i === activeMonth ? activeData.holidayBonusGross : defaultTisHolidayBonus,
-          hasHolidayBonus: i === activeMonth ? activeData.hasHolidayBonus : false,
+          holidayBonusGross: i === activeMonth ? activeData.holidayBonusGross : 0,
+          hasHolidayBonus: i === activeMonth ? activeData.hasHolidayBonus : (isTis && (i === 2 || i === 4)),
           hasShuttle: activeData.hasShuttle,
           shuttleDays: activeData.shuttleDays,
           isDernekMember: activeData.isDernekMember,
@@ -1570,7 +1571,7 @@ export default function App() {
                                           : (monthsData[activeMonth].shuttleDays && monthsData[activeMonth].shuttleDays > 0
                                               ? monthsData[activeMonth].shuttleDays
                                               : 21)) *
-                                        (activeMonth <= 1 ? 237.75 : 362.85)
+                                        (activeMonth <= 1 ? 237.75 : 362.85952)
                                     )}
                                   </span>
                                 </div>
@@ -1621,6 +1622,33 @@ export default function App() {
                                     </span>
                                   </div>
                                 )}
+                                {activeYemekAmount > 0 && (() => {
+                                  const mCur = monthsData[activeMonth];
+                                  const shuttleDaysCur = workerType === "non-shift"
+                                    ? 13
+                                    : mCur.hasShuttle
+                                      ? 13
+                                      : (mCur.shuttleDays && mCur.shuttleDays > 0 ? mCur.shuttleDays : 21);
+                                  const natRateCur = activeMonth <= 1 ? 482.53 : activeMonth >= 8 ? (482.53 * (91.36 / 73.67) * 1.08) : (482.53 * (91.36 / 73.67));
+                                  const knownGross =
+                                    mCur.baseGross +
+                                    ((mCur.bonusDays || 0) * mCur.baseGross) / 30 +
+                                    (mCur.shiftDays || 0) * (activeMonth <= 1 ? 73.67 : activeMonth >= 8 ? 98.67 : 91.36) * 7.5 +
+                                    shuttleDaysCur * (activeMonth <= 1 ? 237.75 : 362.85952) +
+                                    (workerType === "non-shift" ? 0 : ((mCur.holidayWorkHours || 0) * (mCur.baseGross / 30) * 2)) +
+                                    (workerType === "non-shift" ? 0 : ((mCur.nationalHolidayDays || 0) * natRateCur)) +
+                                    (mCur.hasIstanbulTazminati !== false ? mCur.baseGross * 0.06 : 0) +
+                                    activeResult.familyAllowance +
+                                    activeResult.childAllowance +
+                                    (mCur.hasHolidayBonus ? 17875 : (mCur.holidayBonusGross || 0));
+                                  const mealGrossCur = Math.max(0, Number((activeResult.totalGross - knownGross).toFixed(2)));
+                                  return mealGrossCur > 0 ? (
+                                    <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
+                                      <span>Yemek Kartı Hakedişi (Brüt · {activeYemekDays} Gün)</span>
+                                      <span className="font-mono font-bold tabular-nums">{formatCurrency(mealGrossCur)}</span>
+                                    </div>
+                                  ) : null;
+                                })()}
                                 <div className="flex justify-between items-center pt-1.5 mt-1 border-t border-[#E2E8F0] dark:border-white/10 font-black text-slate-900 dark:text-white">
                                   <span>TOPLAM BRÜT HAKEDİŞ</span>
                                   <span className="font-mono text-emerald-600 dark:text-emerald-400">
@@ -2042,10 +2070,21 @@ export default function App() {
                                   },
                                   {
                                     name: "SGK ÖDEMELERİ",
-                                    value:
-                                      activeResult.sgkEmployee +
-                                      activeResult.unemploymentEmployee,
+                                    value: Number(
+                                      (
+                                        activeResult.sgkEmployee +
+                                        activeResult.unemploymentEmployee
+                                      ).toFixed(2),
+                                    ),
                                   },
+                                  ...(activeOtherDeductions > 0
+                                    ? [
+                                        {
+                                          name: "SENDİKA & ÖZEL KESİNTİLER",
+                                          value: activeOtherDeductions,
+                                        },
+                                      ]
+                                    : []),
                                 ]}
                                 cx="50%"
                                 cy="50%"
@@ -2058,6 +2097,9 @@ export default function App() {
                                 <Cell fill="#10b981" stroke="transparent" />
                                 <Cell fill="#f43f5e" stroke="transparent" />
                                 <Cell fill="#f59e0b" stroke="transparent" />
+                                {activeOtherDeductions > 0 && (
+                                  <Cell fill="#8b5cf6" stroke="transparent" />
+                                )}
                               </Pie>
                               <Tooltip
                                 formatter={(value: number) =>
@@ -2153,6 +2195,25 @@ export default function App() {
                               )}
                             </span>
                           </div>
+
+                          {activeOtherDeductions > 0 && (
+                            <div className="flex-1 flex items-center justify-between p-2 px-3 bg-violet-500/5 dark:bg-violet-500/10 rounded-xl border border-violet-500/10">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-2.5 h-2.5 rounded-full bg-violet-500 shadow-[0_0_8px_rgba(139,92,246,0.6)]" />
+                                <div className="flex flex-col">
+                                  <span className="text-[11px] font-black text-slate-800 dark:text-slate-200 uppercase tracking-tight">
+                                    Özel Kesintiler
+                                  </span>
+                                  <span className="text-[8px] text-slate-500 uppercase font-bold tracking-widest">
+                                    Sendika / BYS / Ek
+                                  </span>
+                                </div>
+                              </div>
+                              <span className="text-xs xl:text-sm font-mono font-black text-violet-600 dark:text-violet-400">
+                                {formatCurrency(activeOtherDeductions)}
+                              </span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>

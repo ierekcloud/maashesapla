@@ -72,21 +72,29 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
       const stdBonus = isTisUnion && bonusMonthIndices.includes(i)
         ? (i === 11 ? 12 : 20)
         : 0;
-      const refMealDays = wt === 'non-shift'
-        ? 21
-        : ((effectiveMonths[firstIdx].shiftDays || 0) + (effectiveMonths[firstIdx].holidayWorkHours || 0) + (effectiveMonths[firstIdx].nationalHolidayDays || 0));
+      const stdShiftDays = wt === 'non-shift' ? 0 : 22;
+      const refMealDays = wt === 'non-shift' ? 21 : stdShiftDays;
       // 2026 TİS: Mart (Ramazan Bayramı + Giyecek Yardımı) ve Mayıs (Kurban Bayramı) standart ödemeleri
       const stdHolidayBonusGross = isTisUnion
         ? (i === 2 ? 17875 + 13800 : i === 4 ? 17875 : 0)
         : 0;
       effectiveMonths[i] = {
         ...effectiveMonths[firstIdx],
+        shiftDays: stdShiftDays,
+        shiftHours: undefined,
         holidayWorkHours: 0,
         nationalHolidayDays: 0,
         bonusDays: stdBonus,
         hasHolidayBonus: false,
         holidayBonusGross: stdHolidayBonusGross,
-        isUnionMember: effectiveMonths[firstIdx].isUnionMember,
+        hasShuttle: wt === 'non-shift',
+        shuttleDays: 21,
+        isUnionMember: isTisUnion,
+        isDernekMember: false,
+        hasBes: false,
+        bysManuel: 0,
+        extraBenefitDeduction: 0,
+        hasIstanbulTazminati: true,
         cumulativeTaxBaseOverride: undefined,
         yemekGun: refMealDays
       };
@@ -102,20 +110,28 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
       const stdBonus = isTisUnion && bonusMonthIndices.includes(i)
         ? (i === 11 ? 12 : 20)
         : 0;
-      const refMealDays = wt === 'non-shift'
-        ? 21
-        : ((lastVal.shiftDays || 0) + (lastVal.holidayWorkHours || 0) + (lastVal.nationalHolidayDays || 0));
+      const stdShiftDays = wt === 'non-shift' ? 0 : 22;
+      const refMealDays = wt === 'non-shift' ? 21 : stdShiftDays;
       const stdHolidayBonusGross = isTisUnion
         ? (i === 2 ? 17875 + 13800 : i === 4 ? 17875 : 0)
         : 0;
       effectiveMonths[i] = {
         ...lastVal,
+        shiftDays: stdShiftDays,
+        shiftHours: undefined,
         holidayWorkHours: 0,
         nationalHolidayDays: 0,
         bonusDays: stdBonus,
         hasHolidayBonus: false,
         holidayBonusGross: stdHolidayBonusGross,
-        isUnionMember: lastVal.isUnionMember,
+        hasShuttle: wt === 'non-shift',
+        shuttleDays: 21,
+        isUnionMember: isTisUnion,
+        isDernekMember: false,
+        hasBes: false,
+        bysManuel: 0,
+        extraBenefitDeduction: 0,
+        hasIstanbulTazminati: true,
         cumulativeTaxBaseOverride: undefined,
         yemekGun: refMealDays
       };
@@ -157,8 +173,8 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
     const dailyVardiyaRate = hourlyVardiyaRate * 7.5;
     const vardiyaGross = m.shiftHours ? (m.shiftHours * hourlyVardiyaRate) : ((m.shiftDays || 0) * dailyVardiyaRate);
 
-    // Servis/Taşıt Ücreti
-    const dailyShuttleRate = (monthIndex === 0 || monthIndex === 1) ? 237.75 : 362.85;
+    // Servis/Taşıt Ücreti (21 gün = ₺7.620,05)
+    const dailyShuttleRate = (monthIndex === 0 || monthIndex === 1) ? 237.75 : 362.85952;
     const effShuttleDays = m.workerType === 'non-shift'
       ? 13
       : (m.hasShuttle ? 13 : (m.shuttleDays !== undefined && m.shuttleDays > 0 ? m.shuttleDays : 21));
@@ -275,46 +291,47 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
 
     const currDet = getMonthlyDetails(data, cumulativeTaxBase, i);
 
-    // Vergiler
-    const stampBefore = currDet.dvBaseInput * 0.00759;
-    const finalIncomeTax = Math.max(0, currDet.taxObj.tax - minWageExemptionGV);
-    const finalStampTax = Math.max(0, stampBefore - minWageExemptionDV);
+    // Vergiler & Kuruş Yuvarlama (BRÜT - TOP. KESİNTİ === NET MAAŞ garantisi)
+    const totalGross = Number(currDet.totalGross.toFixed(2));
+    const stampBefore = Number((currDet.dvBaseInput * 0.00759).toFixed(2));
+    const finalIncomeTax = Number(Math.max(0, currDet.taxObj.tax - minWageExemptionGV).toFixed(2));
+    const finalStampTax = Number(Math.max(0, (currDet.dvBaseInput * 0.00759) - minWageExemptionDV).toFixed(2));
 
-    const totalLegalDeductions = currDet.totalSgk + finalIncomeTax + finalStampTax;
-    const legalNet = currDet.totalGross - totalLegalDeductions;
+    const totalLegalDeductions = Number((currDet.sgkEmployee + currDet.unemployment + finalIncomeTax + finalStampTax).toFixed(2));
+    const legalNet = Number((totalGross - totalLegalDeductions).toFixed(2));
 
     // Özel kesintiler (Net yemek kartı mahsubu + sendika + BYS + dernek + BES + Ek Yan Hak / SSYV Kesintisi)
-    const bysKesintisi = (data.bysManuel || 0);
+    const bysKesintisi = Number((data.bysManuel || 0).toFixed(2));
     const dernekKesintisi = (data.isDernekMember ? 150 : 0);
     const effectiveBaseGrossMain = data.baseGross;
-    const unionDuesDeduction = (data.isUnionMember ? (effectiveBaseGrossMain / 30) * 0.80 : 0);
+    const unionDuesDeduction = Number((data.isUnionMember ? (effectiveBaseGrossMain / 30) * 0.80 : 0).toFixed(2));
     const besKesintisi = (data.hasBes ? Number((currDet.sgkBase * 0.03).toFixed(2)) : 0);
-    const extraBenefitDeduction = (data.extraBenefitDeduction || 0);
+    const extraBenefitDeduction = Number((data.extraBenefitDeduction || 0).toFixed(2));
 
-    const nonCashBenefitDeduction = currDet.nonCashNT + bysKesintisi + dernekKesintisi + unionDuesDeduction + besKesintisi + extraBenefitDeduction;
+    const nonCashBenefitDeduction = Number((currDet.nonCashNT + bysKesintisi + dernekKesintisi + unionDuesDeduction + besKesintisi + extraBenefitDeduction).toFixed(2));
+    const totalAllDeductions = Number((totalLegalDeductions + nonCashBenefitDeduction).toFixed(2));
 
-    let net = legalNet - nonCashBenefitDeduction;
-    if (net < 0) net = 0;
+    const net = Math.max(0, Number((totalGross - totalAllDeductions).toFixed(2)));
 
     results.push({
       monthIndex: i,
-      totalGross: currDet.totalGross,
+      totalGross,
       sgkEmployee: currDet.sgkEmployee,
       unemploymentEmployee: currDet.unemployment,
-      incomeTaxBase: currDet.gvBaseInput,
-      cumulativeTaxBaseBefore: cumulativeTaxBase,
-      incomeTaxBeforeExemption: currDet.taxObj.tax,
-      incomeTaxExemption: minWageExemptionGV,
+      incomeTaxBase: Number(currDet.gvBaseInput.toFixed(2)),
+      cumulativeTaxBaseBefore: Number(cumulativeTaxBase.toFixed(2)),
+      incomeTaxBeforeExemption: Number(currDet.taxObj.tax.toFixed(2)),
+      incomeTaxExemption: Number(minWageExemptionGV.toFixed(2)),
       finalIncomeTax,
       stampTaxBeforeExemption: stampBefore,
-      stampTaxExemption: minWageExemptionDV,
+      stampTaxExemption: Number(minWageExemptionDV.toFixed(2)),
       finalStampTax,
       totalLegalDeductions,
       legalNet,
       privateDeductions: nonCashBenefitDeduction,
-      familyAllowance: currDet.familyAllowanceGross,
-      childAllowance: currDet.childAllowanceGross,
-      netPaid: Number(net.toFixed(2)),
+      familyAllowance: Number(currDet.familyAllowanceGross.toFixed(2)),
+      childAllowance: Number(currDet.childAllowanceGross.toFixed(2)),
+      netPaid: net,
       taxBracket: currDet.taxObj.bracketRate,
     });
 
