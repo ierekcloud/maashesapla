@@ -1,15 +1,15 @@
-# 2026 Maaş ve Bordro Hesaplama Uygulaması (v2.8)
+# 2026 Maaş ve Bordro Hesaplama Uygulaması (v2.9)
 
 Modern, kapsamlı, yüksek performanslı ve mevzuata tam uyumlu 2026 yılı maaş, vergi ve bordro hesaplama platformu.
 
-![Sürüm](https://img.shields.io/badge/Sürüm-v2.8-blue.svg)
+![Sürüm](https://img.shields.io/badge/Sürüm-v2.9-blue.svg)
 ![Yıl](https://img.shields.io/badge/Mevzuat-2026-emerald.svg)
 ![React](https://img.shields.io/badge/React-19-cyan.svg)
 ![TailwindCSS](https://img.shields.io/badge/TailwindCSS-v4-indigo.svg)
 
 ---
 
-## 🌟 Sürüm 2.8 Yenilikleri
+## 🌟 Sürüm 2.9 Yenilikleri
 - **Güncel 2026 Bordro Kuralları:** Sendika aidatı Gelir Vergisi istisnası, günlük ₺550 net yemek kartı brütleştirme (₺330 GV/DV istisnası), vasıta (13 / 21 gün) ve isteğe bağlı **Ek Yan Hak / SSYV Kesintisi** desteği.
 - **Sade ve Okunaklı Arayüz:** Göz yormayan temiz düz arka plan, net kenarlıklı kartlar, marka mavisi/indigo aktif durum hiyerarşisi ve tüm sayısal değerlerde `tabular-nums` + standart `₺` formatı.
 - **Yenilenen Model Seçim Ekranı:** Her çalışma modeli için özet özellik listesi, dengeli kart yerleşimi ve tek tıkla geçiş.

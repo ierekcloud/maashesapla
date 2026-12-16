@@ -54,7 +54,9 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
   // Kümülatif vergi matrahı simülasyonu için boş ayları doldur
   const effectiveMonths: MonthInput[] = months.map((m) => {
     const workerTypeResolved = selectedWorkerType || m.workerType || 'shift';
-    const actualShiftMealDays = ((m.shiftDays || 0) + (m.holidayWorkHours || 0) + (m.nationalHolidayDays || 0));
+    const actualShiftMealDays = workerTypeResolved === 'shift'
+      ? ((m.shiftDays || 0) + (m.holidayWorkHours || 0) + (m.nationalHolidayDays || 0))
+      : (m.shiftDays || 0);
     const resolvedYemekGun = workerTypeResolved === 'non-shift' ? 21 : actualShiftMealDays;
     return {
       ...m,
@@ -147,9 +149,13 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
       };
     }
     const effectiveBaseGross = m.baseGross;
+    const wt = m.workerType || 'shift';
+    const isShiftUnion = wt === 'shift';
+    const isNonShift = wt === 'non-shift';
+    const isEngineer = wt === 'shift-non-union';
 
     const DAILY_GROSS = effectiveBaseGross / 30;
-    const holidayGross = m.workerType === 'non-shift' ? 0 : ((m.holidayWorkHours || 0) * (DAILY_GROSS * 2.0));
+    const holidayGross = isShiftUnion ? ((m.holidayWorkHours || 0) * (DAILY_GROSS * 2.0)) : 0;
 
     // Milli / Resmi Tatil Günlük Ücreti
     let nationalHolidayDailyRate = 598.40;
@@ -160,10 +166,10 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
     } else {
       nationalHolidayDailyRate = 482.53 * (91.36 / 73.67);
     }
-    const nationalHolidayGross = m.workerType === 'non-shift' ? 0 : ((m.nationalHolidayDays || 0) * nationalHolidayDailyRate);
-    const ikramiyeGross = ((m.bonusDays || 0) * (DAILY_GROSS * 1.0));
+    const nationalHolidayGross = isShiftUnion ? ((m.nationalHolidayDays || 0) * nationalHolidayDailyRate) : 0;
+    const ikramiyeGross = isEngineer ? 0 : ((m.bonusDays || 0) * (DAILY_GROSS * 1.0));
 
-    // Vardiya Ücreti
+    // Vardiya Ücreti (Vardiyasız modelde 0)
     let hourlyVardiyaRate = 91.36;
     if (monthIndex === 0 || monthIndex === 1) {
       hourlyVardiyaRate = 73.67;
@@ -171,22 +177,26 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
       hourlyVardiyaRate = 98.67;
     }
     const dailyVardiyaRate = hourlyVardiyaRate * 7.5;
-    const vardiyaGross = m.shiftHours ? (m.shiftHours * hourlyVardiyaRate) : ((m.shiftDays || 0) * dailyVardiyaRate);
+    const vardiyaGross = isNonShift
+      ? 0
+      : (m.shiftHours ? (m.shiftHours * hourlyVardiyaRate) : ((m.shiftDays || 0) * dailyVardiyaRate));
 
     // Servis/Taşıt Ücreti (21 gün = ₺7.620,05)
     const dailyShuttleRate = (monthIndex === 0 || monthIndex === 1) ? 237.75 : 362.85952;
-    const effShuttleDays = m.workerType === 'non-shift'
+    const effShuttleDays = isNonShift
       ? 13
       : (m.hasShuttle ? 13 : (m.shuttleDays !== undefined && m.shuttleDays > 0 ? m.shuttleDays : 21));
     const shuttleGross = effShuttleDays * dailyShuttleRate;
 
     // İstanbul Tazminatı (%6) — varsayılan olarak aktif, kullanıcı kapatabilir
     const istanbulGross = m.hasIstanbulTazminati !== false ? (effectiveBaseGross * 0.06) : 0;
-    const additionalHolidayBonus = m.hasHolidayBonus ? 17875 : (m.holidayBonusGross || 0);
+    const additionalHolidayBonus = m.hasHolidayBonus ? 17875 : (isEngineer ? 0 : (m.holidayBonusGross || 0));
 
     // Yemek Ücreti Gün Sayısı (Net Yemek = Vardiya Günü × ₺550)
-    const actualShiftMealDays = ((m.shiftDays || 0) + (m.holidayWorkHours || 0) + (m.nationalHolidayDays || 0));
-    const yemekGunEff = m.workerType === 'non-shift' ? 21 : actualShiftMealDays;
+    const actualShiftMealDays = isShiftUnion
+      ? ((m.shiftDays || 0) + (m.holidayWorkHours || 0) + (m.nationalHolidayDays || 0))
+      : (m.shiftDays || 0);
+    const yemekGunEff = isNonShift ? 21 : actualShiftMealDays;
 
     // Net Yemek (Yemek kartı tutarı netten brüte çevrilerek brüte eklenir ve özel kesintilerden düşülür)
     const targetYemekNt = yemekGunEff * 550;
@@ -233,8 +243,8 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
       totalSgk = Number((sgkEmployee + unemployment).toFixed(2));
 
       gvBaseInput = totalGross - totalSgk;
-      // Sendika Aidatı Gelir Vergisi İstisnası: aidat tutarı GV matrahından düşülür
-      if (m.isUnionMember) gvBaseInput -= (effectiveBaseGross / 30) * 0.80;
+      // Sendika Aidatı Gelir Vergisi İstisnası: aidat tutarı GV matrahından düşülür (Mühendis modelinde uygulanmaz)
+      if (!isEngineer && m.isUnionMember) gvBaseInput -= (effectiveBaseGross / 30) * 0.80;
       // Yemek Kartı Gelir Vergisi İstisnası: Vardiya Günü × ₺330
       gvBaseInput -= (gvMealExemptPerDay * yemekGunEff);
       if (gvBaseInput < 0) gvBaseInput = 0;
@@ -259,7 +269,9 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
   };
 
   for (let i = 0; i < 12; i++) {
-    const data = months[i];
+    const rawData = months[i];
+    const resolvedWt = selectedWorkerType || rawData?.workerType || 'shift';
+    const data = rawData ? { ...rawData, workerType: resolvedWt } : rawData;
 
     // Kullanıcı o ay için önceki ay kümülatif matrahı girdiyse onu esas al
     if (data && data.baseGross > 0 && data.cumulativeTaxBaseOverride !== undefined && data.cumulativeTaxBaseOverride > 0) {
@@ -301,10 +313,11 @@ export function calculateYear(months: MonthInput[], selectedWorkerType?: 'shift'
     const legalNet = Number((totalGross - totalLegalDeductions).toFixed(2));
 
     // Özel kesintiler (Net yemek kartı mahsubu + sendika + BYS + dernek + BES + Ek Yan Hak / SSYV Kesintisi)
+    const isEngineer = data.workerType === 'shift-non-union';
     const bysKesintisi = Number((data.bysManuel || 0).toFixed(2));
-    const dernekKesintisi = (data.isDernekMember ? 150 : 0);
+    const dernekKesintisi = (!isEngineer && data.isDernekMember) ? 150 : 0;
     const effectiveBaseGrossMain = data.baseGross;
-    const unionDuesDeduction = Number((data.isUnionMember ? (effectiveBaseGrossMain / 30) * 0.80 : 0).toFixed(2));
+    const unionDuesDeduction = Number(((!isEngineer && data.isUnionMember) ? (effectiveBaseGrossMain / 30) * 0.80 : 0).toFixed(2));
     const besKesintisi = (data.hasBes ? Number((currDet.sgkBase * 0.03).toFixed(2)) : 0);
     const extraBenefitDeduction = Number((data.extraBenefitDeduction || 0).toFixed(2));
 

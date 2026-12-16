@@ -55,6 +55,11 @@ import {
   recordCalculationEvent,
   recordExportEvent,
 } from "./lib/analytics";
+import {
+  APP_VERSION,
+  CHANGELOG,
+  SEEN_VERSION_STORAGE_KEY,
+} from "./lib/version";
 
 // --- Sub-components ---
 
@@ -313,6 +318,17 @@ export default function App() {
     safeLocalStorage.setItem("salary_suggestion_dismissed_v1", "true");
   };
   const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
+  const [isChangelogOpen, setIsChangelogOpen] = useState(
+    () => safeLocalStorage.getItem(SEEN_VERSION_STORAGE_KEY) !== APP_VERSION,
+  );
+  const activeChangelog = useMemo(
+    () => CHANGELOG.find((entry) => entry.version === APP_VERSION) || CHANGELOG[0],
+    [],
+  );
+  const dismissChangelogModal = () => {
+    safeLocalStorage.setItem(SEEN_VERSION_STORAGE_KEY, APP_VERSION);
+    setIsChangelogOpen(false);
+  };
   const [isMonthMenuOpen, setIsMonthMenuOpen] = useState(false);
   const [showAppliedFeedback, setShowAppliedFeedback] = useState(false);
   const [showChildCount, setShowChildCount] = useState(false);
@@ -405,11 +421,21 @@ export default function App() {
             return {
               ...initialMonthsStatic[i],
               ...m,
-              bonusDays: m.bonusDays === undefined ? stdBonus : m.bonusDays,
+              shiftDays: resolvedType === "non-shift" ? 0 : m.shiftDays,
+              shiftHours: resolvedType === "non-shift" ? undefined : m.shiftHours,
+              holidayWorkHours: resolvedType === "shift" ? m.holidayWorkHours : 0,
+              nationalHolidayDays: resolvedType === "shift" ? (m.nationalHolidayDays || 0) : 0,
+              holidayBonusGross: resolvedType === "shift-non-union" ? 0 : m.holidayBonusGross,
+              bonusDays: resolvedType === "shift-non-union"
+                ? 0
+                : (m.bonusDays === undefined ? stdBonus : m.bonusDays),
+              hasShuttle: resolvedType === "non-shift" ? true : m.hasShuttle,
               hasIstanbulTazminati: true,
               cumulativeTaxBaseOverride: undefined,
               hasBes: false,
+              isDernekMember: resolvedType === "shift-non-union" ? false : Boolean(m.isDernekMember),
               isUnionMember: resolvedType === "shift-non-union" ? false : unionFlag,
+              workerType: resolvedType || undefined,
             };
           });
         }
@@ -520,9 +546,11 @@ export default function App() {
   const activeYemekDays =
     workerType === "non-shift"
       ? 21
-      : (monthsData[activeMonth]?.shiftDays || 0) +
-        (monthsData[activeMonth]?.holidayWorkHours || 0) +
-        (monthsData[activeMonth]?.nationalHolidayDays || 0);
+      : workerType === "shift"
+        ? (monthsData[activeMonth]?.shiftDays || 0) +
+          (monthsData[activeMonth]?.holidayWorkHours || 0) +
+          (monthsData[activeMonth]?.nationalHolidayDays || 0)
+        : (monthsData[activeMonth]?.shiftDays || 0);
   const activeYemekAmount =
     monthsData[activeMonth]?.baseGross > 0 ? activeYemekDays * 550 : 0;
   const activeOtherDeductions = Number(
@@ -534,7 +562,9 @@ export default function App() {
       const mInput = monthsData[i];
       const mealDays = workerType === "non-shift"
         ? 21
-        : (mInput?.shiftDays || 0) + (mInput?.holidayWorkHours || 0) + (mInput?.nationalHolidayDays || 0);
+        : workerType === "shift"
+          ? (mInput?.shiftDays || 0) + (mInput?.holidayWorkHours || 0) + (mInput?.nationalHolidayDays || 0)
+          : (mInput?.shiftDays || 0);
       const mealValue = mInput && mInput.baseGross > 0 ? mealDays * 550 : 0;
       return {
         name: shortMonths[i],
@@ -555,6 +585,9 @@ export default function App() {
           ...m,
           hasShuttle: true, // Sabit servisi var
           shiftDays: 0,
+          shiftHours: undefined,
+          holidayWorkHours: 0,
+          nationalHolidayDays: 0,
           yemekGun: 21, // Sabit ortalama 21 gün yemek
           bonusDays: [2, 4, 6, 8, 10, 11].includes(i) ? (i === 11 ? 12 : 20) : 0,
           isUnionMember: true,
@@ -570,7 +603,11 @@ export default function App() {
           }
           return {
             ...m,
+            holidayWorkHours: type === "shift" ? m.holidayWorkHours : 0,
+            nationalHolidayDays: type === "shift" ? (m.nationalHolidayDays || 0) : 0,
+            holidayBonusGross: type === "shift-non-union" ? 0 : m.holidayBonusGross,
             bonusDays: defaultBonus,
+            isDernekMember: type === "shift-non-union" ? false : m.isDernekMember,
             isUnionMember: type === "shift",
             workerType: type,
           };
@@ -660,7 +697,9 @@ export default function App() {
         if (!mInput || mInput.baseGross === 0) return acc;
         const mealDays = workerType === "non-shift"
           ? 21
-          : ((mInput.shiftDays || 0) + (mInput.holidayWorkHours || 0) + (mInput.nationalHolidayDays || 0));
+          : workerType === "shift"
+            ? ((mInput.shiftDays || 0) + (mInput.holidayWorkHours || 0) + (mInput.nationalHolidayDays || 0))
+            : (mInput.shiftDays || 0);
         return (
           acc + mealDays * 550
         );
@@ -790,6 +829,7 @@ export default function App() {
         yemekGun: 21,
         familyAllowanceGrossOverride: undefined,
         childAllowanceGrossOverride: undefined,
+        workerType: workerType || undefined,
       };
       return nw;
     });
@@ -823,6 +863,7 @@ export default function App() {
         yemekGun: 21,
         familyAllowanceGrossOverride: undefined,
         childAllowanceGrossOverride: undefined,
+        workerType: workerType || undefined,
       }));
     setMonthsData(nw);
   };
@@ -853,9 +894,14 @@ export default function App() {
               <h1 className="text-xl md:text-2xl font-display font-black text-slate-950 dark:text-white uppercase tracking-tighter leading-none">
                 MAAŞ ANALİZİ
               </h1>
-              <span className="px-2 py-0.5 text-[10px] font-black rounded-md bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 tracking-wider">
-                v2.8
-              </span>
+              <button
+                type="button"
+                onClick={() => setIsChangelogOpen(true)}
+                title="Neler Yeni? (Güncelleme Notları)"
+                className="px-2 py-0.5 text-[10px] font-black rounded-md bg-blue-100 hover:bg-blue-200 dark:bg-blue-950/60 dark:hover:bg-blue-900/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 tracking-wider transition-colors cursor-pointer"
+              >
+                v{APP_VERSION}
+              </button>
             </div>
             <span className="text-[11px] text-slate-700 dark:text-slate-300 font-extrabold uppercase tracking-[0.26em] mt-1.5 hidden md:block leading-none">
               AKILLI BORDRO HESAPLAYICI
@@ -1000,7 +1046,7 @@ export default function App() {
                 </div>
 
                 <div className="mt-10 flex items-center justify-center gap-2 text-slate-600 dark:text-slate-300 text-xs font-extrabold tracking-widest uppercase">
-                  <span>VERSİYON 2.8</span>
+                  <span>VERSİYON {APP_VERSION}</span>
                   <span>•</span>
                   <span>2026</span>
                 </div>
@@ -1541,7 +1587,7 @@ export default function App() {
                                   <span>Temel Brüt Maaş</span>
                                   <span className="font-mono font-bold">{formatCurrency(monthsData[activeMonth].baseGross)}</span>
                                 </div>
-                                {monthsData[activeMonth].bonusDays > 0 && (
+                                {monthsData[activeMonth].baseGross > 0 && workerType !== "shift-non-union" && monthsData[activeMonth].bonusDays > 0 && (
                                   <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
                                     <span>İkramiye Hakedişi ({monthsData[activeMonth].bonusDays} Günlük)</span>
                                     <span className="font-mono font-bold">
@@ -1549,7 +1595,7 @@ export default function App() {
                                     </span>
                                   </div>
                                 )}
-                                {monthsData[activeMonth].shiftDays > 0 && (
+                                {monthsData[activeMonth].baseGross > 0 && workerType !== "non-shift" && monthsData[activeMonth].shiftDays > 0 && (
                                   <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
                                     <span>Vardiya Primi ({monthsData[activeMonth].shiftDays} Gün)</span>
                                     <span className="font-mono font-bold">
@@ -1560,22 +1606,24 @@ export default function App() {
                                     </span>
                                   </div>
                                 )}
-                                <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
-                                  <span>Vasıta (Yol) / Servis Desteği</span>
-                                  <span className="font-mono font-bold">
-                                    {formatCurrency(
-                                      (workerType === "non-shift"
-                                        ? 13
-                                        : monthsData[activeMonth].hasShuttle
+                                {monthsData[activeMonth].baseGross > 0 && (
+                                  <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
+                                    <span>Vasıta (Yol) / Servis Desteği</span>
+                                    <span className="font-mono font-bold">
+                                      {formatCurrency(
+                                        (workerType === "non-shift"
                                           ? 13
-                                          : (monthsData[activeMonth].shuttleDays && monthsData[activeMonth].shuttleDays > 0
-                                              ? monthsData[activeMonth].shuttleDays
-                                              : 21)) *
-                                        (activeMonth <= 1 ? 237.75 : 362.85952)
-                                    )}
-                                  </span>
-                                </div>
-                                {monthsData[activeMonth].holidayWorkHours > 0 && (
+                                          : monthsData[activeMonth].hasShuttle
+                                            ? 13
+                                            : (monthsData[activeMonth].shuttleDays && monthsData[activeMonth].shuttleDays > 0
+                                                ? monthsData[activeMonth].shuttleDays
+                                                : 21)) *
+                                          (activeMonth <= 1 ? 237.75 : 362.85952)
+                                      )}
+                                    </span>
+                                  </div>
+                                )}
+                                {monthsData[activeMonth].baseGross > 0 && workerType === "shift" && monthsData[activeMonth].holidayWorkHours > 0 && (
                                   <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
                                     <span>Dini Bayram Mesaisi ({monthsData[activeMonth].holidayWorkHours} Gün)</span>
                                     <span className="font-mono font-bold">
@@ -1583,7 +1631,7 @@ export default function App() {
                                     </span>
                                   </div>
                                 )}
-                                {(monthsData[activeMonth].nationalHolidayDays || 0) > 0 && (
+                                {monthsData[activeMonth].baseGross > 0 && workerType === "shift" && (monthsData[activeMonth].nationalHolidayDays || 0) > 0 && (
                                   <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
                                     <span>Milli Bayram Ücreti ({monthsData[activeMonth].nationalHolidayDays} Gün)</span>
                                     <span className="font-mono font-bold">
@@ -1594,7 +1642,7 @@ export default function App() {
                                     </span>
                                   </div>
                                 )}
-                                {monthsData[activeMonth].hasIstanbulTazminati !== false && (
+                                {monthsData[activeMonth].baseGross > 0 && monthsData[activeMonth].hasIstanbulTazminati !== false && (
                                   <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
                                     <span>İstanbul Tazminatı (%6)</span>
                                     <span className="font-mono font-bold">
@@ -1610,7 +1658,7 @@ export default function App() {
                                     </span>
                                   </div>
                                 )}
-                                {(monthsData[activeMonth].hasHolidayBonus || (monthsData[activeMonth].holidayBonusGross || 0) > 0) && (
+                                {monthsData[activeMonth].baseGross > 0 && (monthsData[activeMonth].hasHolidayBonus || (workerType !== "shift-non-union" && (monthsData[activeMonth].holidayBonusGross || 0) > 0)) && (
                                   <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
                                     <span>Bayram / Giyecek Yardımı</span>
                                     <span className="font-mono font-bold">
@@ -1632,15 +1680,15 @@ export default function App() {
                                   const natRateCur = activeMonth <= 1 ? 482.53 : activeMonth >= 8 ? (482.53 * (91.36 / 73.67) * 1.08) : (482.53 * (91.36 / 73.67));
                                   const knownGross =
                                     mCur.baseGross +
-                                    ((mCur.bonusDays || 0) * mCur.baseGross) / 30 +
-                                    (mCur.shiftDays || 0) * (activeMonth <= 1 ? 73.67 : activeMonth >= 8 ? 98.67 : 91.36) * 7.5 +
+                                    (workerType === "shift-non-union" ? 0 : ((mCur.bonusDays || 0) * mCur.baseGross) / 30) +
+                                    (workerType === "non-shift" ? 0 : (mCur.shiftDays || 0) * (activeMonth <= 1 ? 73.67 : activeMonth >= 8 ? 98.67 : 91.36) * 7.5) +
                                     shuttleDaysCur * (activeMonth <= 1 ? 237.75 : 362.85952) +
-                                    (workerType === "non-shift" ? 0 : ((mCur.holidayWorkHours || 0) * (mCur.baseGross / 30) * 2)) +
-                                    (workerType === "non-shift" ? 0 : ((mCur.nationalHolidayDays || 0) * natRateCur)) +
+                                    (workerType !== "shift" ? 0 : ((mCur.holidayWorkHours || 0) * (mCur.baseGross / 30) * 2)) +
+                                    (workerType !== "shift" ? 0 : ((mCur.nationalHolidayDays || 0) * natRateCur)) +
                                     (mCur.hasIstanbulTazminati !== false ? mCur.baseGross * 0.06 : 0) +
                                     activeResult.familyAllowance +
                                     activeResult.childAllowance +
-                                    (mCur.hasHolidayBonus ? 17875 : (mCur.holidayBonusGross || 0));
+                                    (mCur.hasHolidayBonus ? 17875 : (workerType !== "shift-non-union" ? (mCur.holidayBonusGross || 0) : 0));
                                   const mealGrossCur = Math.max(0, Number((activeResult.totalGross - knownGross).toFixed(2)));
                                   return mealGrossCur > 0 ? (
                                     <div className="flex justify-between items-center text-slate-700 dark:text-slate-300">
@@ -1706,8 +1754,8 @@ export default function App() {
                                 </div>
                                 {(() => {
                                   const m = monthsData[activeMonth];
-                                  const unionAmt = m.isUnionMember ? (m.baseGross / 30) * 0.8 : 0;
-                                  const dernekAmt = m.isDernekMember ? 150 : 0;
+                                  const unionAmt = (workerType !== "shift-non-union" && m.isUnionMember) ? (m.baseGross / 30) * 0.8 : 0;
+                                  const dernekAmt = (workerType !== "shift-non-union" && m.isDernekMember) ? 150 : 0;
                                   const bysAmt = m.bysManuel || 0;
                                   const besAmt = m.hasBes
                                     ? Number((Math.min(((activeResult.sgkEmployee + activeResult.unemploymentEmployee) / 0.15), 297270) * 0.03).toFixed(2))
@@ -2064,9 +2112,12 @@ export default function App() {
                                   },
                                   {
                                     name: "VERGİ KESİNTİSİ",
-                                    value:
-                                      activeResult.finalIncomeTax +
-                                      activeResult.finalStampTax,
+                                    value: Number(
+                                      (
+                                        activeResult.finalIncomeTax +
+                                        activeResult.finalStampTax
+                                      ).toFixed(2),
+                                    ),
                                   },
                                   {
                                     name: "SGK ÖDEMELERİ",
@@ -2517,7 +2568,9 @@ export default function App() {
                               if (!mInput || mInput.baseGross === 0) return acc;
                               const mealDays = workerType === "non-shift"
                                 ? 21
-                                : ((mInput.shiftDays || 0) + (mInput.holidayWorkHours || 0) + (mInput.nationalHolidayDays || 0));
+                                : workerType === "shift"
+                                  ? ((mInput.shiftDays || 0) + (mInput.holidayWorkHours || 0) + (mInput.nationalHolidayDays || 0))
+                                  : (mInput.shiftDays || 0);
                               return (
                                 acc + mealDays * 550
                               );
@@ -2538,7 +2591,9 @@ export default function App() {
                                   return acc;
                                 const mealDays = workerType === "non-shift"
                                   ? 21
-                                  : ((mInput.shiftDays || 0) + (mInput.holidayWorkHours || 0) + (mInput.nationalHolidayDays || 0));
+                                  : workerType === "shift"
+                                    ? ((mInput.shiftDays || 0) + (mInput.holidayWorkHours || 0) + (mInput.nationalHolidayDays || 0))
+                                    : (mInput.shiftDays || 0);
                                 return (
                                   acc + mealDays * 550
                                 );
@@ -2571,7 +2626,9 @@ export default function App() {
                                     return acc;
                                   const mealDays = workerType === "non-shift"
                                     ? 21
-                                    : ((mInput.shiftDays || 0) + (mInput.holidayWorkHours || 0) + (mInput.nationalHolidayDays || 0));
+                                    : workerType === "shift"
+                                      ? ((mInput.shiftDays || 0) + (mInput.holidayWorkHours || 0) + (mInput.nationalHolidayDays || 0))
+                                      : (mInput.shiftDays || 0);
                                   return (
                                     acc + mealDays * 550
                                   );
@@ -2712,7 +2769,7 @@ export default function App() {
                 CREATED BY
               </span>
               <span className="text-[8px] font-bold px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-white">
-                v2.8
+                v{APP_VERSION}
               </span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -2731,6 +2788,80 @@ export default function App() {
           Gizlilik · %100 Yerel Veri
         </span>
       </footer>
+
+      {/* Güncelleme Notları (Neler Yeni?) Modalı */}
+      <AnimatePresence>
+        {isChangelogOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={dismissChangelogModal}
+            className="fixed inset-0 z-[70] bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 6 }}
+              transition={{ duration: 0.2, ease: "easeOut" }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-[1.75rem] bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-white/10 shadow-2xl overflow-hidden"
+            >
+              <div className="px-6 py-5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                    <Sparkles size={20} />
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-[0.22em] text-blue-100 block leading-none mb-1">
+                      NELER YENİ?
+                    </span>
+                    <h3 className="text-base sm:text-lg font-display font-black tracking-tight leading-tight">
+                      Güncelleme Notları (v{APP_VERSION})
+                    </h3>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={dismissChangelogModal}
+                  className="p-1.5 rounded-xl text-white/80 hover:text-white hover:bg-white/15 transition-colors cursor-pointer"
+                  title="Kapat"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <ul className="space-y-3">
+                  {(activeChangelog?.items || []).map((item, idx) => (
+                    <li
+                      key={idx}
+                      className="flex items-start gap-3 text-[13px] text-slate-700 dark:text-slate-200 font-medium leading-relaxed"
+                    >
+                      <span className="w-5 h-5 rounded-full bg-blue-50 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-500/30 flex items-center justify-center shrink-0 mt-0.5">
+                        <Check size={12} strokeWidth={3} />
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={dismissChangelogModal}
+                    className="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black uppercase tracking-wider shadow-sm active:scale-[0.99] transition-all cursor-pointer"
+                  >
+                    Tamam, Anladım
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Admin Panel Modal */}
       <AdminModal
